@@ -191,3 +191,23 @@ TEST(GlobalResultAge, SixSecondMaintenanceStillRequiresFreshStartupAndOriginalTi
   EXPECT_FALSE(globalResultFresh(9.99,10,true,3,6,12));
   EXPECT_FALSE(globalResultFresh(16.,10,true,3,6,5));
 }
+
+TEST(GlobalResultAge, LoggedSixPointOneFiveSecondResultDoesNotRestartRetrievalWhileTracking)
+{
+  using go2_relocalization::globalResultFresh;
+  EXPECT_TRUE(globalResultFresh(16.154, 10, true, 3, 8, 12));
+  EXPECT_FALSE(globalResultFresh(16.154, 10, false, 3, 8, 12));
+  EXPECT_FALSE(globalResultFresh(18.001, 10, true, 3, 8, 12));
+  EXPECT_FALSE(globalResultFresh(16.154, 10, true, 3, 8, 6));
+}
+
+TEST(GlobalVerificationSchedule, LoggedQueueDelayStartsNextJobBeforeQuietInterval)
+{
+  const double reserve = go2_relocalization::globalCheckReserve(.2, .05, 6.154, 5.443);
+  EXPECT_NEAR(reserve, .961, 1e-9);
+  EXPECT_FALSE(go2_relocalization::globalCheckDueBeforeDeadline(
+      true, 16.154, 16.154, .5, 10, 12, 5.443, .25));
+  EXPECT_TRUE(go2_relocalization::globalCheckDueBeforeDeadline(
+      true, 16.154, 16.154, .5, 10, 12, 5.443, reserve));
+  EXPECT_DOUBLE_EQ(go2_relocalization::globalCheckReserve(.2, .05, -1, 0), .25);
+}

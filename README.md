@@ -21,6 +21,7 @@
 | `src/nav2/navigation_bringup` | Nav2、行为树、Rotation Shim 和 MPPI 配置 |
 | `src/go2_relocalization` | 已知点云地图检索与 GICP 重定位 |
 | `src/go2_offline_navigation` | 固定地形地图、定位适配和离线导航入口 |
+| `src/go2_task_adapter` | 独立网页任务接入：连接公共任务后端与现有离线导航，默认仅预览运动输出 |
 | `src/nav2/semantic_navigator` | 独立的语义地点任务模块，默认导航入口不启动 |
 
 ## 编译
@@ -67,6 +68,7 @@ ros2 launch go2_offline_navigation offline_nav.launch.py \
 
 - [在线链路与本机回放](src/fast_lio_nav2/README.md)
 - [离线地图准备及导航](src/go2_offline_navigation/README.md)
+- [网页任务接入与本机验证](src/go2_task_adapter/README.md)
 - [重定位模块](src/go2_relocalization/README.md)
 - [XT16 设置](src/FAST_LIO_ROS2/XT16_SETUP.md)
 - [网络配置示例](config/network)

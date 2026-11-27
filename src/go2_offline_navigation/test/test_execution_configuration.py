@@ -114,7 +114,7 @@ def test_launch_passes_one_global_freshness_value_to_planner_and_adapter(monkeyp
 def test_longer_global_verification_does_not_relax_current_tracking_or_local_costmap():
     values = yaml.safe_load((WORKSPACE / 'src/go2_relocalization/config/relocalization.yaml').read_text())[
         'relocalization']['ros__parameters']
-    assert values['max_global_result_age'] == 6.
+    assert values['max_global_result_age'] == 8.
     assert values['max_global_verification_age'] == 12.
     assert values['max_input_age'] == values['tracking_timeout'] == 3.
     nav = yaml.safe_load((WORKSPACE / 'src/nav2/navigation_bringup/config/nav2_mppi_params.yaml').read_text())

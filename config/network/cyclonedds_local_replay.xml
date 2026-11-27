@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Laptop-only bag/web replay. Requires ROS_LOCALHOST_ONLY=1; not for NX. -->
+<CycloneDDS>
+  <Domain Id="any">
+    <General>
+      <!-- Humble's ROS_LOCALHOST_ONLY already selects lo. Selecting it a second
+           time here makes Cyclone reject the duplicate interface. -->
+      <AllowMulticast>false</AllowMulticast>
+    </General>
+    <Discovery>
+      <ParticipantIndex>auto</ParticipantIndex>
+      <!-- Installed Cyclone defaults to 9; the full Nav2/web stack needs more. -->
+      <MaxAutoParticipantIndex>100</MaxAutoParticipantIndex>
+      <Peers>
+        <Peer Address="127.0.0.1"/>
+      </Peers>
+    </Discovery>
+  </Domain>
+</CycloneDDS>

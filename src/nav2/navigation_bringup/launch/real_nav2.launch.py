@@ -1,9 +1,14 @@
 import os
+import re
+import tempfile
+from pathlib import Path
 
 from ament_index_python.packages import get_package_share_directory
-from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, GroupAction, IncludeLaunchDescription
+from launch import LaunchDescription, Substitution
+from launch.actions import (DeclareLaunchArgument, GroupAction, IncludeLaunchDescription,
+                            RegisterEventHandler)
 from launch.conditions import IfCondition
+from launch.event_handlers import OnShutdown
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node, SetRemap
@@ -11,21 +16,50 @@ from launch_ros.parameter_descriptions import ParameterValue
 from nav2_common.launch import RewrittenYaml
 
 
+class TreeWithGoalChecker(Substitution):
+    def __init__(self, tree):
+        super().__init__()
+        self.tree = tree
+        self.temp = None
+
+    def perform(self, context):
+        checker = LaunchConfiguration('default_goal_checker_id').perform(context)
+        if not checker:
+            return self.tree
+        if not re.fullmatch(r'[a-zA-Z0-9_]+', checker):
+            raise ValueError('Invalid default Nav2 goal checker ID')
+        if self.temp is None:
+            self.temp = tempfile.TemporaryDirectory(prefix='go2-nav-trees-')
+        destination = Path(self.temp.name) / Path(self.tree).name
+        tree = Path(self.tree).read_text()
+        destination.write_text(tree.replace(
+            'controller_id="FollowPath"', f'controller_id="FollowPath" goal_checker_id="{checker}"'))
+        return str(destination)
+
+    def cleanup(self):
+        if self.temp is not None:
+            self.temp.cleanup()
+
+
 def generate_launch_description():
     package_share = get_package_share_directory('navigation_bringup')
     params_file = LaunchConfiguration('params_file')
     use_sim_time = LaunchConfiguration('use_sim_time')
     cmd_vel_topic = LaunchConfiguration('cmd_vel_topic')
-    navigate_to_pose_bt = os.path.join(
+    navigate_to_pose_bt = TreeWithGoalChecker(os.path.join(
         package_share,
         'behavior_trees',
         'navigate_to_pose_w_replanning_no_spin.xml',
-    )
-    navigate_through_poses_bt = os.path.join(
+    ))
+    navigate_through_poses_bt = TreeWithGoalChecker(os.path.join(
         package_share,
         'behavior_trees',
         'navigate_through_poses_w_replanning_no_spin.xml',
-    )
+    ))
+
+    def cleanup_trees(event, context):
+        navigate_to_pose_bt.cleanup()
+        navigate_through_poses_bt.cleanup()
 
     # Keep the YAML portable between the laptop and NX: rewrite the installed
     # behavior-tree path at launch time instead of hard-coding either home.
@@ -99,6 +133,7 @@ def generate_launch_description():
             description='Use simulation clock if true.',
         ),
         DeclareLaunchArgument('autostart', default_value='true'),
+        DeclareLaunchArgument('default_goal_checker_id', default_value=''),
         DeclareLaunchArgument('start_cmd_vel_bridge', default_value='true'),
         DeclareLaunchArgument('bridge_enabled', default_value='true'),
         DeclareLaunchArgument('forward_compensation', default_value='true',
@@ -110,6 +145,7 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'lio_height_offset', default_value='-0.50',
             description='Nominal IMU-to-ground Z offset in metres; measure for the operating posture.'),
+        RegisterEventHandler(OnShutdown(on_shutdown=cleanup_trees)),
         nav2_with_velocity_output,
         velocity_bridge,
     ])

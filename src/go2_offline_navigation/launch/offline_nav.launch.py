@@ -95,6 +95,7 @@ def start(context):
         actions.append(GroupAction(actions=[IncludeLaunchDescription(PythonLaunchDescriptionSource(str(
             navigation / 'launch/real_nav2.launch.py')), launch_arguments={
                 'use_sim_time': value('use_sim_time'), 'params_file': params,
+                'default_goal_checker_id': value('default_goal_checker_id'),
                 'lio_height_offset': value('lio_height_offset'),
                 'cmd_vel_topic': '/go2/offline/cmd_vel_unchecked',
                 'start_cmd_vel_bridge': 'false',
@@ -144,5 +145,6 @@ def generate_launch_description():
         DeclareLaunchArgument('lio_height_offset', default_value='-0.50',
                               description='Nominal IMU-to-ground height; verify operating posture.'),
         DeclareLaunchArgument('params_file', default_value=str(own / 'config/nav2_mppi_params.yaml')),
+        DeclareLaunchArgument('default_goal_checker_id', default_value=''),
         OpaqueFunction(function=start),
     ])

@@ -2391,7 +2391,7 @@ void Astar3DPlanner::referenceTerrainPathValidityCallback(
   const terrain_navigation_interfaces::srv::ValidateTerrainPath::Request::SharedPtr request,
   terrain_navigation_interfaces::srv::ValidateTerrainPath::Response::SharedPtr response)
 {
-  try {evaluateTerrainPath(request->path, *response, true);}
+  try {evaluateTerrainPath(request->path, *response, true, request->recover_path);}
   catch (const tf2::TransformException & error) {
     response->is_valid = false; response->status = response->TF_UNAVAILABLE;
     response->reason = error.what();
@@ -2403,13 +2403,14 @@ void Astar3DPlanner::referenceTerrainPathValidityCallback(
 
 void Astar3DPlanner::evaluateTerrainPath(const nav_msgs::msg::Path & path,
   terrain_navigation_interfaces::srv::ValidateTerrainPath::Response & result,
-  bool reference_path)
+  bool reference_path, bool recover_path)
 {
   using Result = terrain_navigation_interfaces::srv::ValidateTerrainPath::Response;
   result.is_valid = false;
   result.status = Result::MAP_UNAVAILABLE;
   result.reason = "map_not_ready";
   result.invalid_pose_indices.clear();
+  result.recovery_path = nav_msgs::msg::Path{};
   if (fixed_map_guard_ && !fixed_map_guard_->ready()) {result.reason = fixed_map_guard_->reason(); return;}
   if (!localizationReady()) {
     result.status = Result::LOCALIZATION_UNAVAILABLE;
@@ -2500,9 +2501,11 @@ void Astar3DPlanner::evaluateTerrainPath(const nav_msgs::msg::Path & path,
   const auto map_lock = use_static_map_ ? map_->lockForReadingAfterExpiry(
     node->now().nanoseconds(),static_cast<std::int64_t>(std::llround(
       live_obstacle_max_observation_age_*1e9))) : map_->lockForReading();
-  if (!map_->readyUnlocked() || remaining_path.poses.size() < 2) {
+  if (!map_->readyUnlocked()) {
     return;
   }
+  // A projection at the exact endpoint must keep the requested goal orientation.
+  if (remaining_path.poses.size() == 1) {remaining_path.poses.front() = path.poses.back();}
   const auto inputs_still_ready = [&]() {
       if (!active_.load() || (fixed_map_guard_ && !fixed_map_guard_->ready())) {
         result.is_valid = false; result.status = Result::MAP_UNAVAILABLE;
@@ -2560,8 +2563,23 @@ void Astar3DPlanner::evaluateTerrainPath(const nav_msgs::msg::Path & path,
     }
     if (!current_body.poseCollisionFree({robot_x, robot_y, ground_z}, robot_yaw)) {
       result.status = Result::COLLISION; result.reason = "current_footprint_collision";
+      if (recover_path) {inputs_still_ready();}
       return;
     }
+  }
+
+  if (recover_path) {
+    // The reference check can permit MPPI to continue an existing detour.
+    // A stopped controller needs a new connector checked against the live map.
+    nav_msgs::msg::Path checked;
+    validateTerrainPathGeometry(path, std::move(remaining_path), projection, robot_transform,
+      *map_, result, false, &checked);
+    if (inputs_still_ready() && result.is_valid) {
+      checked.header.stamp = node->now();
+      for (auto & pose : checked.poses) {pose.header = checked.header;}
+      result.recovery_path = std::move(checked);
+    }
+    return;
   }
 
   validateTerrainPathGeometry(path, remaining_path, projection, robot_transform,
@@ -2609,7 +2627,7 @@ void Astar3DPlanner::validateTerrainPathGeometry(
   const geometry_msgs::msg::TransformStamped & robot_transform,
   const OccupyMap & query_map,
   terrain_navigation_interfaces::srv::ValidateTerrainPath::Response & result,
-  bool report_failure)
+  bool report_failure, nav_msgs::msg::Path * checked_path)
 {
   using Result = terrain_navigation_interfaces::srv::ValidateTerrainPath::Response;
   result.is_valid = false;
@@ -2768,6 +2786,7 @@ void Astar3DPlanner::validateTerrainPathGeometry(
     }
   }
   result.is_valid = true; result.status = Result::VALID; result.reason = "valid";
+  if (checked_path) {*checked_path = std::move(remaining_path);}
 }
 
 void Astar3DPlanner::mapWorker()

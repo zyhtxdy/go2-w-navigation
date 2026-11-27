@@ -431,6 +431,15 @@ class LocalizationAdapter(Node):
             self.invalidate('invalid_lio_pose')
             return
         matrix = matrix_from_pose(message.transform.translation, message.transform.rotation)
+        if self.navigation_guard.holding and self.recovery_transform is not None:
+            # Reconfirmation may wait, but an already qualified correction
+            # outside the original recovery anchor must cancel immediately.
+            before = matrix_from_pose(self.recovery_transform.transform.translation,
+                                      self.recovery_transform.transform.rotation)
+            if (np.linalg.norm(before[:3, 3] - matrix[:3, 3]) > self.values['correction_translation'] or
+                    rotation_distance(before, matrix) > self.values['correction_rotation']):
+                self.abort_recovery('navigation_recovery_alignment_jump')
+                return
         if stamp == self.gate.last_stamp:
             confirmed = self.gate.accepted is not None and np.allclose(
                 matrix, self.gate.accepted, rtol=0, atol=1e-9)
@@ -518,7 +527,8 @@ class LocalizationAdapter(Node):
                     and self.navigation_guard.has_navigation_work())):
                 recoverable = reason in self.recoverable_reasons or (
                     self.navigation_guard.holding and
-                    reason == 'localization_awaiting_distinct_consistent_frames')
+                    reason in ('localization_awaiting_distinct_consistent_frames',
+                               'confirming_alignment_or_correction'))
                 idle = not (self.command_active or self.navigation_guard.has_navigation_work()
                             or self.navigation_guard.blocked)
                 if recoverable and idle:

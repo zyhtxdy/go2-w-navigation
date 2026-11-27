@@ -555,6 +555,43 @@ def confirmation_pair(adapter, stamp_ns, valid, x=0.0):
     return candidate
 
 
+@pytest.mark.parametrize('upstream_candidates', [False, True])
+def test_logged_timeout_reconfirmation_keeps_original_hold_until_path_validated(adapter, upstream_candidates):
+    begin_input_outage(adapter, 'localization_global_verification_timeout')
+    started = adapter.recovery_started
+    adapter.invalidate('localization_global_verification_timeout')
+    end = adapter.get_clock().now().nanoseconds - 100000000
+    for index in (2, 1, 0):
+        confirmation_pair(adapter, end - index * 200000000,
+                          valid=not upstream_candidates or index == 0, x=.01)
+        adapter.tick()
+        assert adapter.navigation_guard.holding and not adapter.navigation_guard.blocked
+        assert adapter.recovery_started == started
+        assert not adapter.ready
+        assert not any(m.linear.x or m.angular.z for m in adapter.command_pub.messages)
+    assert adapter.accepted_transform is not None
+    assert len(adapter.validation_client.requests) == 1
+    valid_validation(adapter.validation_client.requests[-1][1])
+    adapter.tick()
+    assert adapter.ready and not adapter.navigation_guard.holding
+
+
+def test_reconfirmation_during_hold_cannot_hide_a_real_alignment_jump(adapter):
+    begin_input_outage(adapter, 'localization_global_verification_timeout')
+    adapter.invalidate('localization_global_verification_timeout')
+    confirmation_pair(adapter, adapter.get_clock().now().nanoseconds - 100000000,
+                      valid=True, x=.3)
+    assert adapter.navigation_guard.blocked and not adapter.navigation_guard.holding
+    assert adapter.reason == 'navigation_recovery_alignment_jump'
+    assert not adapter.ready and not adapter.validation_client.requests
+
+
+def test_reconfirmation_without_existing_hold_does_not_grant_recovery(adapter):
+    adapter.navigation_guard.note_forwarded(True)
+    adapter.set_ready(False, 'confirming_alignment_or_correction')
+    assert adapter.navigation_guard.blocked and not adapter.navigation_guard.holding
+
+
 def test_qualified_candidates_overlap_confirmation_without_releasing_tf(adapter):
     adapter.invalidate('test_start')
     end = adapter.get_clock().now().nanoseconds - 100000000

@@ -25,6 +25,7 @@
                   service_name="/terrain/is_path_valid_reference"
                   server_timeout="1000"
                   required_invalid_checks="3"
+                  recovered_path="{recovered_path}"
                   unavailable="{terrain_validation_unavailable}"
                   failure_reason="{terrain_validation_reason}"/>
                 <Inverter><GlobalUpdatedGoal/></Inverter>
@@ -43,7 +44,9 @@
           </RecoveryNode>
         </RateController>
         <RecoveryNode number_of_retries="1" name="FollowPath">
-          <FollowPath path="{path}" controller_id="FollowPath"/>
+          <TrackTerrainPath path="{path}" recovered_path="{recovered_path}" tracking_path="{tracking_path}">
+            <FollowPath path="{tracking_path}" controller_id="FollowPath"/>
+          </TrackTerrainPath>
           <!--
             旧恢复会在末端控制失败后立刻后退，再从目标后方重新跟踪，
             容易形成“越过目标—掉头—后退—再掉头”的物理循环：

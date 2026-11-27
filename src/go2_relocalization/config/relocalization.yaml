@@ -13,7 +13,7 @@ relocalization:
     # sooner if the recent full-cycle cost would consume the 12 s verification
     # deadline; this never retimestamps old evidence as a current scan.
     processing_interval: 0.2
-    global_check_interval: 1.0
+    global_check_interval: 0.5
     max_pose_age: 0.05
     max_input_age: 3.0
     tracking_timeout: 3.0
@@ -23,10 +23,11 @@ relocalization:
     max_global_proposal_age: 8.0
     # Never keep locally tracking indefinitely without a new global check.
     max_global_verification_age: 12.0
-    # NX observed a ~3.94 s global job and later ~5 s jobs. During established tracking only,
-    # allow that compute/queue age; published poses still match a current scan
-    # and global validity still uses the ORIGINAL global measurement stamp.
-    max_global_result_age: 6.0
+    # NX recorded 5.44 s compute / 6.15 s result age after the parallel stack
+    # stopped. Established tracking may consume an all-candidate result within
+    # 8 s, but must independently verify a current scan within max_input_age.
+    # Startup stays at 3 s; the original global measurement still expires at 12 s.
+    max_global_result_age: 8.0
     confirmation_frames: 3
     confirmation_interval: 0.2
     confirmation_translation: 0.30

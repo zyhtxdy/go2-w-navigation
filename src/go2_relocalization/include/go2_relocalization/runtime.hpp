@@ -34,6 +34,17 @@ inline bool globalCheckDue(bool tracking, double now, double completed, double i
          now - completed + 1e-6 >= interval;
 }
 
+// Reserve callback/queue time observed on the last real result as well as one
+// foreground processing interval. NX recorded 5.44 s compute but 6.15 s input
+// age; treating compute alone as the cost starts the next job too late.
+inline double globalCheckReserve(
+  double processing_interval, double pose_age, double input_age, double compute_seconds)
+{
+  const double base = processing_interval + pose_age;
+  return base + (std::isfinite(input_age) && std::isfinite(compute_seconds) &&
+    input_age >= 0 && compute_seconds >= 0 ? std::max(0.0, input_age - compute_seconds) : 0.0);
+}
+
 // Waiting the full idle interval after a slow job can consume the remaining
 // all-hypothesis verification budget before the next result arrives. This
 // only starts work sooner; the actual scan-age and verification gates remain

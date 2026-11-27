@@ -160,14 +160,14 @@ private:
     terrain_navigation_interfaces::srv::ValidateTerrainPath::Response::SharedPtr response);
   void evaluateTerrainPath(const nav_msgs::msg::Path & path,
     terrain_navigation_interfaces::srv::ValidateTerrainPath::Response & result,
-    bool reference_path = false);
+    bool reference_path = false, bool recover_path = false);
   void validateTerrainPathGeometry(
     const nav_msgs::msg::Path & original_path, nav_msgs::msg::Path remaining_path,
     const geometry_msgs::msg::PoseStamped & projection,
     const geometry_msgs::msg::TransformStamped & robot_transform,
     const OccupyMap & query_map,
     terrain_navigation_interfaces::srv::ValidateTerrainPath::Response & result,
-    bool report_failure);
+    bool report_failure, nav_msgs::msg::Path * checked_path = nullptr);
   void mapWorker();
   void publishSupportSnapshot(bool force = false);
   // Called with the map read lock; never takes support_snapshot_mutex_.

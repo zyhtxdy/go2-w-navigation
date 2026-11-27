@@ -1,4 +1,6 @@
 nav_msgs/Path path
+# Ask the reference service for a strictly validated path from the current pose.
+bool recover_path
 ---
 uint8 VALID=0
 uint8 COLLISION=1
@@ -14,3 +16,4 @@ bool is_valid
 uint8 status
 string reason
 int32[] invalid_pose_indices
+nav_msgs/Path recovery_path

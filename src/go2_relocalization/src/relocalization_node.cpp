@@ -86,14 +86,14 @@ public:
               "map->odom integration needs a separate launch and navigation-map changes.");
     }
     processing_interval_ = positive("processing_interval", 0.2);
-    global_check_interval_ = positive("global_check_interval", 1.0);
+    global_check_interval_ = positive("global_check_interval", 0.5);
     max_pose_age_ = positive("max_pose_age", 0.05);
     max_input_age_ = positive("max_input_age", 3.0);
     tracking_timeout_ = positive("tracking_timeout", 3.0);
     confirmation_timeout_ = positive("confirmation_timeout", tracking_timeout_);
     max_global_proposal_age_ = positive("max_global_proposal_age", 8.0);
     max_global_verification_age_ = positive("max_global_verification_age", 12.0);
-    max_global_result_age_ = positive("max_global_result_age", 6.0);
+    max_global_result_age_ = positive("max_global_result_age", 8.0);
     max_tracking_translation_ = positive("max_tracking_translation", 0.75);
     max_tracking_rotation_ = positive("max_tracking_rotation", 0.35);
     const int confirmations = declare_parameter("confirmation_frames", 3);
@@ -462,7 +462,8 @@ private:
           if (search && !globalCheckDueBeforeDeadline(tracking_, now().seconds(),
               last_global_completed_, global_check_interval_, last_global_verified_stamp_,
               max_global_verification_age_, std::max(last_global_cycle_seconds_,
-              last_global_registration_ms_ * 0.001), processing_interval_ + max_pose_age_))
+              last_global_registration_ms_ * 0.001), globalCheckReserve(
+                processing_interval_, max_pose_age_, last_global_input_age_, last_global_job_ms_ * 0.001)))
           {continue;}
           use_prior = tracking_ && fresh(last_verified_stamp_);
           prediction = map_to_odom_;

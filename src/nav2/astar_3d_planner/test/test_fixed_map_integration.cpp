@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <atomic>
+#include <cmath>
 #include <exception>
 #include <functional>
 #include <memory>
@@ -326,7 +327,7 @@ protected:
   }
 
   std::shared_ptr<terrain_navigation_interfaces::srv::ValidateTerrainPath::Response>
-  queryPath(const nav_msgs::msg::Path & path, bool reference)
+  queryPath(const nav_msgs::msg::Path & path, bool reference, bool recover = false)
   {
     using Service = terrain_navigation_interfaces::srv::ValidateTerrainPath;
     auto client = input_->create_client<Service>(reference ?
@@ -334,6 +335,7 @@ protected:
     if (!client->wait_for_service(1s)) {return {};}
     auto request = std::make_shared<Service::Request>();
     request->path = path;
+    request->recover_path = recover;
     auto future = client->async_send_request(request);
     if (future.wait_for(2s) != std::future_status::ready) {return {};}
     return future.get();
@@ -469,6 +471,44 @@ TEST_F(FixedMapIntegration, ReferenceRouteMayBeLocallyBlockedWhileStrictValidati
   ASSERT_NE(strict, nullptr);
   EXPECT_FALSE(strict->is_valid);
   EXPECT_EQ(strict->status, strict->COLLISION);
+  const auto recovery = queryPath(path, true, true);
+  ASSERT_NE(recovery, nullptr);
+  EXPECT_FALSE(recovery->is_valid);
+  EXPECT_EQ(recovery->status, recovery->COLLISION);
+  EXPECT_TRUE(recovery->recovery_path.poses.empty());
+}
+
+TEST_F(FixedMapIntegration, RecoveryReturnsCheckedForwardSuffixAndPreservesGoal)
+{
+  publishVerifiedInputs();
+  auto path = referenceLine();
+  path.poses.back().pose.orientation.z = .5;
+  path.poses.back().pose.orientation.w = std::sqrt(.75);
+  geometry_msgs::msg::TransformStamped robot;
+  robot.header.frame_id = "map"; robot.child_frame_id = "base_link";
+  robot.transform.translation.x = 1.25;
+  robot.transform.translation.y = .05;
+  robot.transform.translation.z = .01;
+  robot.transform.rotation.w = 1.;
+  ASSERT_TRUE(tf_->setTransform(robot, "fixed_map_fixture", true));
+  const auto recovery = queryPath(path, true, true);
+  ASSERT_NE(recovery, nullptr);
+  ASSERT_TRUE(recovery->is_valid) << recovery->reason;
+  const auto & recovered = recovery->recovery_path.poses;
+  ASSERT_GE(recovered.size(), 2u);
+  EXPECT_NEAR(recovered.front().pose.position.x, 1.25, 1e-6);
+  for (const auto & pose : recovered) {EXPECT_GE(pose.pose.position.x, 1.25 - 1e-6);}
+  EXPECT_DOUBLE_EQ(recovered.back().pose.position.x, path.poses.back().pose.position.x);
+  EXPECT_EQ(recovered.back().pose.orientation, path.poses.back().pose.orientation);
+
+  robot.transform.translation.x = path.poses.back().pose.position.x;
+  ASSERT_TRUE(tf_->setTransform(robot, "fixed_map_fixture", true));
+  const auto endpoint = queryPath(path, true, true);
+  ASSERT_NE(endpoint, nullptr);
+  ASSERT_TRUE(endpoint->is_valid) << endpoint->reason;
+  ASSERT_EQ(endpoint->recovery_path.poses.size(), 1u);
+  EXPECT_EQ(endpoint->recovery_path.poses.back().pose.orientation,
+    path.poses.back().pose.orientation);
 }
 
 TEST_F(FixedMapIntegration, ReferenceExemptionNeverIncludesTheCurrentRobotFootprint)

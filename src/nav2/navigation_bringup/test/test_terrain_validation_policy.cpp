@@ -22,13 +22,17 @@ protected:
     server = std::make_shared<rclcpp::Node>("terrain_policy_server");
     client_node = std::make_shared<rclcpp::Node>("terrain_policy_client");
     service = server->create_service<Service>("/terrain/is_path_valid_detailed",
-      [this](Service::Request::SharedPtr, Service::Response::SharedPtr response) {
+      [this](Service::Request::SharedPtr request, Service::Response::SharedPtr response) {
         ++calls;
         if (delay_ms.load()) {std::this_thread::sleep_for(std::chrono::milliseconds(delay_ms.load()));}
         response->status = code.load(); response->is_valid = code == Result::VALID;
         response->reason = code == Result::VALID ?
           (local_detour.load() ? "local_detour_active" : "valid") :
           "test_reason_"+std::to_string(code.load());
+        if (request->recover_path && response->is_valid) {
+          response->recovery_path = request->path;
+          response->recovery_path.poses.front().pose.position.x = .5;
+        }
       });
     executor = std::make_unique<rclcpp::executors::SingleThreadedExecutor>();
     executor->add_node(server); worker = std::thread([this]() {executor->spin();});
@@ -287,4 +291,77 @@ TEST_F(TerrainPolicy, GuardWaitIsBoundedAndDoesNotRunPlanner)
      <Sequence><TerrainReplanAllowed unavailable="{missing}"/><Plan/></Sequence>
     </TerrainValidationGuard></BehaviorTree></root>)",bb);
   EXPECT_EQ(tree.tickRoot(),Status::FAILURE); EXPECT_EQ(plans,0);
+}
+
+TEST_F(TerrainPolicy, ResumesWithCheckedSuffixAndReplansWhenConnectionIsBlocked)
+{
+  int plans = 0, tracking_ticks = 0;
+  double start_x = -1.;
+  factory.registerSimpleAction("PlanFromCurrentPose", [&](BT::TreeNode &) {
+    ++plans;
+    auto path = bb->get<nav_msgs::msg::Path>("path");
+    path.header.stamp.sec = plans;
+    path.poses.front().pose.position.x = .75;
+    bb->set("path", path);
+    return Status::SUCCESS;
+  });
+  class Controller : public BT::ActionNodeBase {
+  public:
+    Controller(const std::string & name, const BT::NodeConfiguration & config,
+      int & ticks, double & start_x)
+    : BT::ActionNodeBase(name, config), ticks_(ticks), start_x_(start_x) {}
+    Status tick() override {
+      ++ticks_;
+      start_x_ = config().blackboard->get<nav_msgs::msg::Path>("tracking_path").
+        poses.front().pose.position.x;
+      return Status::RUNNING;
+    }
+    void halt() override {setStatus(Status::IDLE);}
+    int & ticks_;
+    double & start_x_;
+  };
+  factory.registerBuilder<Controller>("Controller", [&](const auto & name, const auto & config) {
+    return std::make_unique<Controller>(name, config, tracking_ticks, start_x);
+  });
+  auto tree = factory.createTreeFromText(R"(
+    <root main_tree_to_execute="Main"><BehaviorTree ID="Main">
+      <TerrainValidationGuard unavailable="{missing}">
+        <PipelineSequence>
+          <Fallback>
+            <IsTerrainPathValid path="{path}" recovered_path="{recovered}"
+              unavailable="{missing}" failure_reason="{why}" server_timeout="60"/>
+            <Sequence><TerrainReplanAllowed unavailable="{missing}"/><PlanFromCurrentPose/></Sequence>
+          </Fallback>
+          <TrackTerrainPath path="{path}" recovered_path="{recovered}" tracking_path="{tracking_path}">
+            <Controller/>
+          </TrackTerrainPath>
+        </PipelineSequence>
+      </TerrainValidationGuard>
+    </BehaviorTree></root>)", bb);
+  const auto until = [&](auto ready) {
+    const auto end = std::chrono::steady_clock::now() + 2s;
+    while (!ready() && std::chrono::steady_clock::now() < end) {
+      tree.tickRoot();
+      std::this_thread::sleep_for(2ms);
+    }
+    return ready();
+  };
+  ASSERT_TRUE(until([&]() {return tracking_ticks > 0;}));
+  EXPECT_DOUBLE_EQ(start_x, 0.);
+  code = Result::OBSTACLES_UNAVAILABLE;
+  ASSERT_TRUE(until([&]() {return bb->get<bool>("missing");}));
+  const int stopped_ticks = tracking_ticks;
+  for (int i = 0; i < 5; ++i) {tree.tickRoot();}
+  EXPECT_EQ(tracking_ticks, stopped_ticks);
+  EXPECT_EQ(plans, 0);
+  code = Result::VALID;
+  ASSERT_TRUE(until([&]() {return tracking_ticks > stopped_ticks;}));
+  EXPECT_DOUBLE_EQ(start_x, .5);
+  EXPECT_DOUBLE_EQ(bb->get<nav_msgs::msg::Path>("path").poses.front().pose.position.x, 0.);
+  EXPECT_EQ(plans, 0);
+  code = Result::TF_UNAVAILABLE;
+  ASSERT_TRUE(until([&]() {return bb->get<bool>("missing");}));
+  code = Result::COLLISION;
+  ASSERT_TRUE(until([&]() {return plans == 1 && start_x == .75;}));
+  tree.haltTree();
 }

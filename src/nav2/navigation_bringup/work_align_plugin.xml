@@ -1,0 +1,5 @@
+<library path="go2_work_align_controller">
+  <class type="navigation_bringup::WorkAlignController" base_class_type="nav2_core::Controller">
+    <description>Short forward and yaw corrections for Go2 work stops.</description>
+  </class>
+</library>

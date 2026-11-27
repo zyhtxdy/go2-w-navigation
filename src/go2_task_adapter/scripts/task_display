@@ -1,0 +1,4 @@
+#!/usr/bin/env python3
+"""只读实时障碍、局部代价地图和点云展示。"""
+from go2_task_adapter.display_node import main
+main()
